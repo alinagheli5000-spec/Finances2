@@ -495,7 +495,18 @@ td.n{font-variant-numeric:tabular-nums;font-weight:600}
   <div class="goal-banner-bar"><div class="goal-banner-fill" id="goalBannerFill" style="width:0%"></div></div>
   <span class="goal-banner-pct" id="goalBannerPct">۰٪</span>
 </div>
-
+<div id="pulseBar" style="background:linear-gradient(135deg,var(--card),var(--card-2));border-bottom:1px solid var(--border);padding:8px 24px;display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;font-size:12.5px;position:sticky;top:0;z-index:28">
+  <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:var(--emerald);animation:pulse 2s infinite"></span><b style="color:var(--emerald)">زنده</b></span>
+  <span id="pulseSessions" style="display:flex;align-items:center;gap:5px">📅 <b>۰</b> جلسه امروز</span>
+  <span style="color:var(--border)">|</span>
+  <span id="pulseIncome" style="display:flex;align-items:center;gap:5px">💰 وصولی: <b>۰</b></span>
+  <span style="color:var(--border)">|</span>
+  <span id="pulseDebt" style="display:flex;align-items:center;gap:5px">🔴 بدهی: <b>۰</b></span>
+  <span style="color:var(--border)">|</span>
+  <span id="pulseActive" style="display:flex;align-items:center;gap:5px">👥 فعال: <b>۰</b></span>
+  <span style="color:var(--border)">|</span>
+  <span id="pulseTime" style="font-variant-numeric:tabular-nums;color:var(--ink-2)">--:--</span>
+</div>
 <nav class="tabbar"><div class="tabbar-inner">
   <button class="tab-btn on" data-tab="dash"><span class="tb-icon">📊</span>داشبورد</button>
   <button class="tab-btn" data-tab="accounting"><span class="tb-icon">💰</span>حسابداری</button>
@@ -526,6 +537,7 @@ td.n{font-variant-numeric:tabular-nums;font-weight:600}
     <div class="qa-btn" data-action="percent-calc"><div class="qa-icon">٪</div><b>محاسبه درصد</b><small>ابزار</small></div>
   </div>
   <div id="bdayTodayCard"></div>
+  <div id="smartAlertsCard"></div>
   <div class="stats-grid" id="stats"></div>
   <div class="card"><h3 class="card-title">🏆 رکوردها</h3><div class="records-grid" id="recordsGrid"></div></div>
   <div class="card"><h3 class="card-title">📅 کلاس‌های امروز <span id="todayClassesCount" style="color:var(--primary);font-size:13px"></span></h3><div id="todayClassesList"></div></div>
@@ -535,6 +547,10 @@ td.n{font-variant-numeric:tabular-nums;font-weight:600}
   </div>
   <div class="card"><h3 class="card-title">📊 درآمد و هزینه ماهانه</h3><div id="monthlyChartSvg"></div></div>
   <div class="card"><h3 class="card-title">📈 روند درآمد ۶ ماه اخیر</h3><div id="trendChartSvg"></div></div>
+  <div class="card">
+  <h3 class="card-title">📊 مقایسه ماه‌به‌ماه (درآمد / هزینه / سود)</h3>
+  <div id="monthCompareChart"></div>
+</div>
   <div class="card"><h3 class="card-title">🥧 درآمد به تفکیک دوره (این ماه)</h3><div id="coursePieSvg"></div></div>
   <div class="card"><h3 class="card-title">💵 آخرین تراکنش‌ها</h3><div class="table-wrap" id="recent"></div></div>
 </section>
@@ -2674,6 +2690,253 @@ function renderDropouts(){
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();
   new MutationObserver(function(){ setTimeout(bind, 300); }).observe(document.body, { childList: true, subtree: true });
+})();
+  /* ============ نبض آموزشگاه ============ */
+(function pulseBar(){
+  function updatePulse(){
+    var elS = document.getElementById('pulseSessions');
+    var elI = document.getElementById('pulseIncome');
+    var elD = document.getElementById('pulseDebt');
+    var elA = document.getElementById('pulseActive');
+    var elT = document.getElementById('pulseTime');
+    if(!elS) return;
+
+    var t = todayJ();
+    var todayStr = dateStr(t);
+    var mk = currentMonthKey();
+
+    // جلسات امروز
+    var todaySessions = db.tx.filter(function(x){ return x.is_session && x.date === todayStr; }).length;
+    elS.innerHTML = '📅 <b style="color:var(--primary)">' + faDigits(todaySessions) + '</b> جلسه امروز';
+
+    // وصولی این ماه
+    var monthIncome = db.tx.filter(function(x){ return x.type === 'payment' && x.date && x.date.startsWith(mk); })
+      .reduce(function(a, x){ return a + x.amount; }, 0);
+    elI.innerHTML = '💰 وصولی: <b style="color:var(--emerald)">' + fa(monthIncome) + '</b>';
+
+    // بدهی کل
+    var bals = balances();
+    var totalDebt = 0;
+    Object.keys(bals).forEach(function(k){ if(bals[k].bal > 0) totalDebt += bals[k].bal; });
+    var debtColor = totalDebt > 20000000 ? 'var(--rose)' : totalDebt > 5000000 ? 'var(--coral)' : 'var(--emerald)';
+    elD.innerHTML = '🔴 بدهی: <b style="color:' + debtColor + '">' + fa(totalDebt) + '</b>';
+
+    // زبان‌آموزان فعال
+    var active = db.students.filter(function(s){ return !s.graduated && !(db.dropouts || []).some(function(d){ return d.sid === s.id; }); }).length;
+    elA.innerHTML = '👥 فعال: <b style="color:var(--blue)">' + faDigits(active) + '</b>';
+
+    // ساعت
+    var now = new Date();
+    elT.textContent = faDigits(pad(now.getHours()) + ':' + pad(now.getMinutes()));
+  }
+
+  updatePulse();
+  setInterval(updatePulse, 60000); // هر دقیقه
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible') updatePulse();
+  });
+  // بعد از هر تغییر داده
+  var origSave = window.saveLocal;
+  if(origSave){
+    window.saveLocal = function(){
+      origSave.apply(this, arguments);
+      setTimeout(updatePulse, 100);
+    };
+  }
+})();
+  /* ============ مقایسه ماه‌به‌ماه ============ */
+function renderMonthCompareChart(){
+  var el = document.getElementById('monthCompareChart');
+  if(!el) return;
+
+  var t = todayJ();
+  var labels = [], inc = [], exp = [], net = [];
+  for(var i = 5; i >= 0; i--){
+    var y = t[0], m = t[1] - i;
+    while(m < 1){ m += 12; y--; }
+    var key = y + '/' + pad(m);
+    labels.push(MONTHS[m-1]);
+    var incVal = db.tx.filter(function(x){ return x.type === 'payment' && x.date && x.date.startsWith(key); })
+      .reduce(function(a, x){ return a + x.amount; }, 0);
+    var expVal = acc.transactions.filter(function(x){ return x.type === 'expense' && x.month === key; })
+      .reduce(function(a, x){ return a + x.amount; }, 0);
+    inc.push(incVal);
+    exp.push(expVal);
+    net.push(incVal - expVal);
+  }
+
+  var allVals = inc.concat(exp).concat(net);
+  var maxV = Math.max(1, Math.max.apply(null, allVals));
+  var minV = Math.min(0, Math.min.apply(null, allVals));
+  var W = 700, H = 280, padX = 60, padY = 40;
+  var chartW = W - padX * 2;
+  var chartH = H - padY * 2;
+  var range = maxV - minV;
+
+  function xOf(i){ return padX + (i / (labels.length - 1)) * chartW; }
+  function yOf(v){ return padY + chartH - ((v - minV) / range) * chartH; }
+
+  function pathOf(arr){
+    var d = '';
+    for(var i = 0; i < arr.length; i++){
+      d += (i === 0 ? 'M' : 'L') + xOf(i) + ',' + yOf(arr[i]) + ' ';
+    }
+    return d;
+  }
+
+  // خط صفر
+  var zeroY = yOf(0);
+
+  el.innerHTML =
+    '<svg class="line-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" style="max-height:320px">' +
+      // خطوط راهنما
+      [0, 0.25, 0.5, 0.75, 1].map(function(p){
+        var v = minV + p * range;
+        var yy = yOf(v);
+        return '<line x1="' + padX + '" y1="' + yy + '" x2="' + (W - padX) + '" y2="' + yy + '" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3"/>' +
+          '<text x="' + (padX - 8) + '" y="' + (yy + 4) + '" text-anchor="end" font-size="9" fill="var(--ink-3)">' + fa(Math.round(v / 1000)) + 'K</text>';
+      }).join('') +
+      // خط صفر پررنگ
+      '<line x1="' + padX + '" y1="' + zeroY + '" x2="' + (W - padX) + '" y2="' + zeroY + '" stroke="var(--ink-3)" stroke-width="1.5"/>' +
+      // درآمد (سبز)
+      '<path d="' + pathOf(inc) + '" fill="none" stroke="#2a9d6e" stroke-width="3" stroke-linejoin="round"/>' +
+      // هزینه (نارنجی)
+      '<path d="' + pathOf(exp) + '" fill="none" stroke="#d17544" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6,3"/>' +
+      // سود (بنفش)
+      '<path d="' + pathOf(net) + '" fill="none" stroke="#7c5cd1" stroke-width="3" stroke-linejoin="round"/>' +
+      // نقاط و برچسب
+      labels.map(function(l, i){
+        var xi = xOf(i);
+        return '<circle cx="' + xi + '" cy="' + yOf(inc[i]) + '" r="4" fill="#2a9d6e" stroke="#fff" stroke-width="2"/>' +
+          '<circle cx="' + xi + '" cy="' + yOf(exp[i]) + '" r="4" fill="#d17544" stroke="#fff" stroke-width="2"/>' +
+          '<circle cx="' + xi + '" cy="' + yOf(net[i]) + '" r="4" fill="#7c5cd1" stroke="#fff" stroke-width="2"/>' +
+          '<text x="' + xi + '" y="' + (H - 8) + '" text-anchor="middle" font-size="11" fill="var(--ink-2)" font-weight="600">' + l + '</text>';
+      }).join('') +
+    '</svg>' +
+    '<div style="display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin-top:12px;font-size:12px">' +
+      '<span style="display:flex;align-items:center;gap:6px"><span style="width:16px;height:3px;background:#2a9d6e;border-radius:2px"></span>درآمد</span>' +
+      '<span style="display:flex;align-items:center;gap:6px"><span style="width:16px;height:3px;background:#d17544;border-radius:2px"></span>هزینه</span>' +
+      '<span style="display:flex;align-items:center;gap:6px"><span style="width:16px;height:3px;background:#7c5cd1;border-radius:2px"></span>سود خالص</span>' +
+    '</div>';
+}
+
+/* اتصال خودکار */
+(function(){
+  function bind(){
+    if(document.getElementById('monthCompareChart')) renderMonthCompareChart();
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+  new MutationObserver(function(){ setTimeout(bind, 300); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('.tab-btn[data-tab="dash"]');
+    if(btn) setTimeout(bind, 150);
+  });
+})();
+  /* ============ کارت هشدار هوشمند ============ */
+function renderSmartAlerts(){
+  var el = document.getElementById('smartAlertsCard');
+  if(!el) return;
+
+  var t = todayJ();
+  var bals = balances();
+  var alerts = [];
+
+  // ۱) بدهکاران بالای ۱۰ میلیون
+  var highDebtors = db.students.filter(function(s){
+    return !s.graduated && (bals[s.id] && bals[s.id].bal > 10000000);
+  });
+  if(highDebtors.length){
+    alerts.push({ icon: '🔴', color: 'var(--rose)', text: faDigits(highDebtors.length) + ' نفر بدهی بالای ۱۰ میلیون دارن', tab: 'students', action: 'مشاهده' });
+  }
+
+  // ۲) بدون جلسه ۳۰ روز
+  var noSession30 = db.students.filter(function(s){
+    if(s.graduated) return false;
+    if((db.dropouts || []).some(function(d){ return d.sid === s.id; })) return false;
+    var last = db.tx.filter(function(x){ return x.sid === s.id && x.is_session && x.date; })
+      .sort(function(a, b){ return b.date.localeCompare(a.date); })[0];
+    if(!last) return false;
+    var p = last.date.split('/').map(Number);
+    return daysBetween([p[0], p[1], p[2]], t) > 30;
+  });
+  if(noSession30.length){
+    alerts.push({ icon: '⏰', color: 'var(--coral)', text: faDigits(noSession30.length) + ' نفر بیش از ۳۰ روز بدون جلسه', tab: 'students', action: 'مشاهده' });
+  }
+
+  // ۳) غایبین این هفته
+  var weekAgo = jAddDays(t[0], t[1], t[2], -7);
+  var weekAgoStr = dateStr(weekAgo);
+  var todayStr = dateStr(t);
+  var absentThisWeek = db.tx.filter(function(x){
+    return x.is_session && x.absent && x.date && x.date >= weekAgoStr && x.date <= todayStr;
+  });
+  var absentStudents = {};
+  absentThisWeek.forEach(function(x){ absentStudents[x.sid] = true; });
+  var absentCount = Object.keys(absentStudents).length;
+  if(absentCount){
+    alerts.push({ icon: '📋', color: 'var(--orange)', text: faDigits(absentCount) + ' نفر این هفته غایب بودن', tab: 'absentees', action: 'بررسی' });
+  }
+
+  // ۴) تولدهای این هفته
+  var bdayThisWeek = db.students.filter(function(s){
+    if(!s.birthday) return false;
+    var p = s.birthday.split('/').map(Number);
+    var thisMonth = t[1], thisDay = t[2];
+    if(p[1] !== thisMonth) return false;
+    return Math.abs(p[2] - thisDay) <= 3;
+  });
+  if(bdayThisWeek.length){
+    alerts.push({ icon: '🎂', color: 'var(--violet)', text: faDigits(bdayThisWeek.length) + ' نفر تولدشون نزدیکه', tab: 'birthdays', action: 'تبریک' });
+  }
+
+  // ۵) بدون پرداخت ۶۰ روز
+  var noPay60 = db.students.filter(function(s){
+    if(s.graduated) return false;
+    if((db.dropouts || []).some(function(d){ return d.sid === s.id; })) return false;
+    if(!(bals[s.id] && bals[s.id].bal > 0)) return false;
+    var last = db.tx.filter(function(x){ return x.sid === s.id && x.type === 'payment' && x.date; })
+      .sort(function(a, b){ return b.date.localeCompare(a.date); })[0];
+    if(!last) return true;
+    var p = last.date.split('/').map(Number);
+    return daysBetween([p[0], p[1], p[2]], t) > 60;
+  });
+  if(noPay60.length){
+    alerts.push({ icon: '💸', color: 'var(--coral)', text: faDigits(noPay60.length) + ' نفر بیش از ۶۰ روز بدون پرداخت', tab: 'students', action: 'پیگیری' });
+  }
+
+  if(!alerts.length){
+    el.innerHTML = '<div class="card" style="background:linear-gradient(135deg,var(--emerald-soft),var(--card));border-color:var(--emerald);margin-bottom:20px"><div style="display:flex;align-items:center;gap:12px"><span style="font-size:28px">✅</span><div><b style="font-size:15px;color:var(--emerald)">همه‌چیز مرتبه!</b><div style="font-size:12.5px;color:var(--ink-2);margin-top:2px">هیچ هشدار فوری وجود نداره</div></div></div></div>';
+    return;
+  }
+
+  el.innerHTML = '<div class="card" style="margin-bottom:20px">' +
+    '<h3 class="card-title">⚠️ هشدارهای هوشمند <span style="font-size:11.5px;color:var(--ink-2);font-weight:400">(' + faDigits(alerts.length) + ' مورد)</span></h3>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">' +
+    alerts.map(function(a){
+      return '<div style="background:' + a.color + '11;border:1.5px solid ' + a.color + ';border-radius:12px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+        '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">' +
+          '<span style="font-size:22px">' + a.icon + '</span>' +
+          '<span style="font-size:13px;font-weight:600;color:var(--ink);line-height:1.4">' + a.text + '</span>' +
+        '</div>' +
+        '<button class="btn xs" style="background:' + a.color + ';color:#fff;white-space:nowrap" onclick="document.querySelector(\'.tab-btn[data-tab=&quot;' + a.tab + '&quot;]\')?.click()">' + a.action + '</button>' +
+      '</div>';
+    }).join('') +
+    '</div></div>';
+}
+
+/* اتصال خودکار */
+(function(){
+  function bind(){
+    if(document.getElementById('smartAlertsCard')) renderSmartAlerts();
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+  new MutationObserver(function(){ setTimeout(bind, 300); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('.tab-btn[data-tab="dash"]');
+    if(btn) setTimeout(bind, 150);
+  });
 })();
 </script>
 <script>
