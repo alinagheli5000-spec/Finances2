@@ -1487,6 +1487,8 @@ function deleteExpense(id){
 
 function submitExpense(e){
   e.preventDefault();
+  // اطمینان از پر بودن تاریخ
+if(!getDate('expDate')) buildDate('expDate');
   const name = $('expName').value.trim();
   const amount = moneyVal('expAmount');
   const category = $('expCategory').value;
@@ -2938,6 +2940,86 @@ function renderSmartAlerts(){
     if(btn) setTimeout(bind, 150);
   });
 })();
+  /* ============ رفع مشکل تاریخ در حسابداری ============ */
+(function fixAccountingDates(){
+  function buildDateBox(boxId, defaultDate){
+    var box = document.getElementById(boxId);
+    if(!box) return false;
+    // اگه قبلاً ساخته شده، رد کن
+    if(box.querySelector('select[data-r="y"]')) return true;
+
+    var t = defaultDate || todayJ();
+    var yOpts = '', mOpts = '';
+    for(var y = t[0] - 5; y <= t[0] + 2; y++){
+      yOpts += '<option value="' + y + '">' + faDigits(y) + '</option>';
+    }
+    for(var m = 0; m < 12; m++){
+      mOpts += '<option value="' + (m + 1) + '">' + MONTHS[m] + '</option>';
+    }
+
+    box.innerHTML = '<select data-r="y">' + yOpts + '</select>' +
+                    '<select data-r="m">' + mOpts + '</select>' +
+                    '<select data-r="d"></select>';
+
+    var sy = box.querySelector('[data-r="y"]');
+    var sm = box.querySelector('[data-r="m"]');
+    var sd = box.querySelector('[data-r="d"]');
+
+    function fillDays(){
+      var n = jMonthDays(+sy.value, +sm.value);
+      var cur = +sd.value || 1;
+      var h = '';
+      for(var i = 1; i <= n; i++) h += '<option value="' + i + '">' + faDigits(i) + '</option>';
+      sd.innerHTML = h;
+      sd.value = Math.min(cur, n);
+    }
+
+    sy.addEventListener('change', fillDays);
+    sm.addEventListener('change', fillDays);
+
+    // مقدار پیش‌فرض
+    sy.value = t[0];
+    sm.value = t[1];
+    fillDays();
+    sd.value = t[2];
+
+    return true;
+  }
+
+  function buildAll(){
+    // فرم‌های حسابداری که تاریخ دارن
+    var ids = [
+      'otherIncomeDate',  // سایر درآمدها
+      'expDate',          // هزینه‌ها
+      'txDate',           // تراکنش زبان‌آموزان
+      'repFrom',          // گزارش از
+      'repTo',            // گزارش تا
+      'stBirthday',       // تولد زبان‌آموز
+      'seDate',           // ثبت جلسه
+      'dropoutDate'       // ترک تحصیل
+    ];
+    ids.forEach(function(id){ buildDateBox(id); });
+  }
+
+  // اجرا
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildAll);
+  else buildAll();
+
+  // هر بار صفحه تغییر کرد، دوباره بساز
+  new MutationObserver(debounce(buildAll, 300)).observe(document.body, { childList: true, subtree: true });
+
+  // وقتی تب حسابداری باز شد
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('.tab-btn[data-tab="accounting"]');
+    if(btn) setTimeout(buildAll, 100);
+  });
+
+  // وقتی زیرتب «منابع درآمد» یا «هزینه‌ها» باز شد
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('.sub-tab[data-acc]');
+    if(btn) setTimeout(buildAll, 100);
+  });
+})();
 </script>
 <script>
 'use strict';
@@ -3433,6 +3515,7 @@ window.delSchool = (schoolId) => {
 
 on('otherIncomeForm', 'submit', e => {
   e.preventDefault();
+  if(!getDate('otherIncomeDate')) buildDate('otherIncomeDate');
   const name = $('otherIncomeName').value.trim();
   const amount = moneyVal('otherIncomeAmount');
   const date = getDate('otherIncomeDate');
